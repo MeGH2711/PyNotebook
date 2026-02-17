@@ -1,0 +1,351 @@
+<!DOCTYPE html>
+<html lang="en">
+
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Notebook Clean PDF Generator - Split View</title>
+
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/marked/4.3.0/marked.min.js"></script>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/html2pdf.js/0.10.1/html2pdf.bundle.min.js"></script>
+    <link href="https://cdnjs.cloudflare.com/ajax/libs/prism/1.29.0/themes/prism.min.css" rel="stylesheet" />
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/prism/1.29.0/prism.min.js"></script>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/prism/1.29.0/components/prism-python.min.js"></script>
+
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;600;700&family=Roboto+Mono&display=swap"
+        rel="stylesheet">
+
+    <style>
+        :root {
+            --primary: #2563eb;
+            --bg: #f1f5f9;
+            --border: #e2e8f0;
+            --text-main: #1e293b;
+        }
+
+        body,
+        html {
+            height: 100%;
+            margin: 0;
+            font-family: 'Inter', sans-serif;
+            color: var(--text-main);
+            overflow: hidden;
+            /* Prevent body scroll, use container scroll */
+        }
+
+        /* Layout Container */
+        .app-shell {
+            display: flex;
+            height: 100vh;
+            width: 100vw;
+        }
+
+        /* Left Panel: Upload & Data */
+        .editor-panel {
+            flex: 1;
+            padding: 20px;
+            overflow-y: auto;
+            border-right: 2px solid var(--border);
+            background: white;
+        }
+
+        /* Right Panel: PDF Preview */
+        .preview-panel {
+            flex: 1;
+            background: #475569;
+            display: flex;
+            flex-direction: column;
+            position: relative;
+        }
+
+        iframe {
+            width: 100%;
+            height: 100%;
+            border: none;
+        }
+
+        .no-preview-msg {
+            color: white;
+            text-align: center;
+            margin-top: 20%;
+            font-weight: 600;
+        }
+
+        /* Existing Styles adapted for internal scrolling */
+        .container-inner {
+            max-width: 800px;
+            margin: auto;
+        }
+
+        .no-print {
+            text-align: center;
+            margin-bottom: 30px;
+            padding-bottom: 20px;
+            border-bottom: 1px solid var(--border);
+        }
+
+        button {
+            padding: 10px 20px;
+            border: none;
+            border-radius: 6px;
+            font-weight: 600;
+            cursor: pointer;
+            background: var(--primary);
+            color: white;
+            transition: opacity 0.2s;
+        }
+
+        button:hover {
+            opacity: 0.9;
+        }
+
+        .btn-dl {
+            background: #059669;
+            margin-left: 10px;
+        }
+
+        .cell {
+            margin-bottom: 30px;
+        }
+
+        .markdown-cell {
+            line-height: 1.6;
+            font-size: 14px;
+            margin-bottom: 15px;
+        }
+
+        .code-container {
+            border: 1px solid var(--border);
+            border-radius: 8px;
+            overflow: hidden;
+            background: #ffffff;
+            margin-bottom: 8px;
+        }
+
+        .code-header {
+            background: #f1f5f9;
+            padding: 6px 12px;
+            font-size: 11px;
+            font-weight: 700;
+            color: #64748b;
+            text-transform: uppercase;
+        }
+
+        pre {
+            margin: 0 !important;
+            padding: 12px !important;
+            font-family: 'Roboto Mono', monospace !important;
+            font-size: 12px !important;
+            white-space: pre-wrap !important;
+        }
+
+        .output-area {
+            background: #1e293b;
+            color: #f1f5f9;
+            padding: 12px;
+            border-radius: 8px;
+            font-family: 'Roboto Mono', monospace;
+            font-size: 11px;
+            margin-top: 5px;
+        }
+
+        .output-label {
+            font-size: 9px;
+            color: #94a3b8;
+            text-transform: uppercase;
+            font-weight: 700;
+            display: block;
+            border-bottom: 1px solid #334155;
+            margin-bottom: 5px;
+        }
+
+        .output-image {
+            max-width: 100%;
+            height: auto;
+            margin: 10px auto;
+            display: block;
+            border-radius: 4px;
+            background: white;
+            padding: 5px;
+        }
+    </style>
+</head>
+
+<body>
+
+    <div class="app-shell">
+        <div class="editor-panel">
+            <div class="container-inner">
+                <div class="no-print">
+                    <h2>Notebook Cleaner</h2>
+                    <input type="file" id="fileInput" accept=".ipynb" hidden>
+                    <button onclick="fileInput.click()">Upload .ipynb</button>
+                    <button id="downloadBtn" class="btn-dl" onclick="generatePDF(true)" style="display:none;">Download
+                        PDF</button>
+                </div>
+
+                <div id="preview-html">
+                    <p style="text-align:center;color:#64748b;">Upload a notebook to see the clean version here.</p>
+                </div>
+            </div>
+        </div>
+
+        <div class="preview-panel">
+            <div id="loadingOverlay"
+                style="display:none; position:absolute; top:10px; right:10px; background:rgba(0,0,0,0.5); color:white; padding:5px 10px; border-radius:4px; font-size:12px;">
+                Generating Preview...</div>
+            <iframe id="pdfIframe"></iframe>
+            <div id="iframePlaceholder" class="no-preview-msg">PDF Preview will appear here</div>
+        </div>
+    </div>
+
+    <script>
+        const fileInput = document.getElementById("fileInput");
+        const previewHtml = document.getElementById("preview-html");
+        const downloadBtn = document.getElementById("downloadBtn");
+        const pdfIframe = document.getElementById("pdfIframe");
+        const iframePlaceholder = document.getElementById("iframePlaceholder");
+        const loadingOverlay = document.getElementById("loadingOverlay");
+
+        let currentBlobUrl = null;
+
+        function escapeHTML(str) {
+            return str.replace(/[&<>"']/g, m => ({
+                '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#039;'
+            })[m]);
+        }
+
+        fileInput.addEventListener("change", function (e) {
+            const file = e.target.files[0];
+            if (!file) return;
+
+            const reader = new FileReader();
+            reader.onload = function (e) {
+                try {
+                    const notebook = JSON.parse(e.target.result);
+                    renderNotebook(notebook);
+                    downloadBtn.style.display = "inline-block";
+                    // Auto-generate preview after rendering
+                    setTimeout(() => generatePDF(false), 500);
+                } catch (err) {
+                    alert("Error parsing notebook file.");
+                }
+            };
+            reader.readAsText(file);
+        });
+
+        function renderNotebook(nb) {
+            previewHtml.innerHTML = "";
+            nb.cells.forEach(cell => {
+                const cellDiv = document.createElement("div");
+                cellDiv.className = "cell";
+                const source = Array.isArray(cell.source) ? cell.source.join("") : cell.source || "";
+
+                if (cell.cell_type === "markdown") {
+                    const md = document.createElement("div");
+                    md.className = "markdown-cell";
+                    md.innerHTML = marked.parse(source);
+                    cellDiv.appendChild(md);
+                }
+
+                if (cell.cell_type === "code") {
+                    const codeContainer = document.createElement("div");
+                    codeContainer.className = "code-container";
+                    codeContainer.innerHTML = `
+                        <div class="code-header">Python Code</div>
+                        <pre><code class="language-python">${escapeHTML(source)}</code></pre>
+                    `;
+                    cellDiv.appendChild(codeContainer);
+
+                    if (cell.outputs && cell.outputs.length > 0) {
+                        const outputArea = document.createElement("div");
+                        outputArea.className = "output-area";
+                        const label = document.createElement("span");
+                        label.className = "output-label";
+                        label.innerText = "Output Execution";
+                        outputArea.appendChild(label);
+
+                        cell.outputs.forEach(out => {
+                            if (out.output_type === "stream" && out.text) {
+                                const pre = document.createElement("div");
+                                pre.innerText = Array.isArray(out.text) ? out.text.join("") : out.text;
+                                outputArea.appendChild(pre);
+                            }
+                            if (out.data) {
+                                if (out.data["text/plain"]) {
+                                    const text = document.createElement("div");
+                                    text.innerText = Array.isArray(out.data["text/plain"]) ? out.data["text/plain"].join("") : out.data["text/plain"];
+                                    outputArea.appendChild(text);
+                                }
+                                if (out.data["image/png"]) {
+                                    const img = document.createElement("img");
+                                    img.src = `data:image/png;base64,${out.data["image/png"]}`;
+                                    img.className = "output-image";
+                                    outputArea.appendChild(img);
+                                }
+                            }
+                        });
+                        cellDiv.appendChild(outputArea);
+                    }
+                }
+                previewHtml.appendChild(cellDiv);
+            });
+            Prism.highlightAll();
+        }
+
+        async function generatePDF(shouldDownload = false) {
+            loadingOverlay.style.display = "block";
+            const element = document.getElementById("preview-html");
+
+            const opt = {
+                margin: [20, 15, 20, 15],
+                filename: "Notebook_Report.pdf",
+                image: { type: "jpeg", quality: 0.95 },
+                html2canvas: { scale: 2, useCORS: true, scrollY: 0 },
+                jsPDF: { unit: "mm", format: "a4", orientation: "portrait" },
+                pagebreak: { mode: ["css", "legacy"] }
+            };
+
+            try {
+                const worker = html2pdf().set(opt).from(element).toPdf().get('pdf');
+
+                worker.then(function (pdf) {
+                    const totalPages = pdf.internal.getNumberOfPages();
+                    const pageWidth = pdf.internal.pageSize.getWidth();
+
+                    for (let i = 1; i <= totalPages; i++) {
+                        pdf.setPage(i);
+                        pdf.setFontSize(10);
+                        pdf.setTextColor(100);
+                        pdf.text("Devanshi Pathak", 15, 12);
+                        pdf.text("AU2544014", pageWidth - 15, 12, { align: "right" });
+                        pdf.setDrawColor(200);
+                        pdf.line(15, 15, pageWidth - 15, 15);
+                        pdf.setFontSize(8);
+                        pdf.text(`Page ${i} of ${totalPages}`, pageWidth / 2, 287, { align: "center" });
+                    }
+
+                    if (shouldDownload) {
+                        pdf.save("Notebook_Report.pdf");
+                    } else {
+                        // Cleanup old URL to save memory
+                        if (currentBlobUrl) URL.revokeObjectURL(currentBlobUrl);
+
+                        const blob = pdf.output('blob');
+                        currentBlobUrl = URL.createObjectURL(blob);
+
+                        pdfIframe.src = currentBlobUrl;
+                        iframePlaceholder.style.display = "none";
+                        pdfIframe.style.display = "block";
+                    }
+                    loadingOverlay.style.display = "none";
+                });
+            } catch (err) {
+                console.error("PDF Gen Error:", err);
+                loadingOverlay.style.display = "none";
+            }
+        }
+    </script>
+</body>
+
+</html>
